@@ -3,10 +3,10 @@ name: rh-keycloak
 description: ZTVP Keycloak deployment — wraps the generic rhbk chart with ZTVP realm configuration and ArgoCD hook lifecycle
 type: application
 version: 0.2.0
-dependencies:
-  - name: rhbk
-    version: ">=0.1.0"
-    repository: "oci://quay.io/validatedpatterns"
+# The rhbk subchart is vendored in charts/rhbk (from oci://quay.io/validatedpatterns/rhbk
+# 0.1.0) so its PostgreSQL image can use a multi-arch digest — the published chart
+# hard-codes an amd64-only digest, which crash-loops on arm64 ("Exec format error").
+# Helm loads subcharts from charts/ automatically.
 maintainers:
   - name: Zero Trust Validated Patterns Team
     email: ztvp-arch-group@redhat.com
