@@ -189,6 +189,13 @@ clusterGroup:
       namespace: openshift-operators
       channel: stable-v1
       source: certified-operators
+    # OpenShift AI: adopt the existing (hand-installed) subscription into GitOps.
+    # No namespaces/operatorGroup entry: redhat-ods-operator already has one.
+    openshift-ai:
+      name: rhods-operator
+      namespace: redhat-ods-operator
+      channel: stable-3.x
+      source: redhat-operators
     #
     # Storage and Registry operator subscriptions
     # Required for RHTPA, QUAY, and Network Observability (provides NooBaa object storage backend)
