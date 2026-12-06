@@ -1,5 +1,5 @@
 apiVersion: v2
 name: openshift-ai-config
-description: OpenShift AI DataScienceCluster for MAGS (KServe, MLflow; AI Gateway next)
+description: OpenShift AI DataScienceCluster for MAGS (KServe, MLflow, AI Gateway)
 type: application
 version: 0.1.0
