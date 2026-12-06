@@ -552,6 +552,12 @@ clusterGroup:
         #   value: "spiffe://apps.example.com"
         # - name: rhbk.keycloak.spiffeIdentityProvider.config.config.jwksUrl
         #   value: "https://spire-spiffe-oidc-discovery-provider.apps.example.com/keys"
+    # OpenShift AI DataScienceCluster (KServe + MLflow for MAGS)
+    openshift-ai-config:
+      name: openshift-ai-config
+      namespace: redhat-ods-applications
+      argoProject: hub
+      path: charts/openshift-ai-config
     rh-cert-manager:
       name: rh-cert-manager
       namespace: cert-manager-operator
