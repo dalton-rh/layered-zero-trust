@@ -184,6 +184,11 @@ clusterGroup:
       namespace: openshift-operators
       channel: stable
       source: redhat-operators
+    cloudnative-pg:
+      name: cloudnative-pg
+      namespace: openshift-operators
+      channel: stable-v1
+      source: certified-operators
     #
     # Storage and Registry operator subscriptions
     # Required for RHTPA, QUAY, and Network Observability (provides NooBaa object storage backend)
