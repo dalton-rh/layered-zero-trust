@@ -68,6 +68,9 @@ clusterGroup:
     cert-manager-operator:
       operatorGroup: true
       targetNamespace: cert-manager-operator
+    openshift-lws-operator:
+      operatorGroup: true
+      targetNamespace: openshift-lws-operator
     # Layer 1: Storage and Registry
     # Required for RHTPA, QUAY, and Network Observability (provides NooBaa object storage backend)
     # openshift-storage:
@@ -196,7 +199,16 @@ clusterGroup:
       namespace: redhat-ods-operator
       channel: stable-3.x
       source: redhat-operators
-    #
+    leader-worker-set:
+      name: leader-worker-set
+      namespace: openshift-lws-operator
+      channel: stable-v1.0
+      source: redhat-operators
+    rhcl:
+      name: rhcl-operator
+      namespace: openshift-operators
+      channel: stable
+      source: redhat-operators
     # Storage and Registry operator subscriptions
     # Required for RHTPA, QUAY, and Network Observability (provides NooBaa object storage backend)
     # ODF provides object storage backend (NooBaa) for RHTPA and optionally Quay
