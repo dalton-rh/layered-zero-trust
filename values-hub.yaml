@@ -68,6 +68,7 @@ clusterGroup:
     cert-manager-operator:
       operatorGroup: true
       targetNamespace: cert-manager-operator
+    kuadrant-system:   # Connectivity Link (Kuadrant) instance for the AI Gateway; no OperatorGroup
     openshift-lws-operator:
       operatorGroup: true
       targetNamespace: openshift-lws-operator

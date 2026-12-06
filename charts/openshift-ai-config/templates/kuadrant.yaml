@@ -1,0 +1,11 @@
+# Starts Red Hat Connectivity Link (Kuadrant): Authorino (auth) and Limitador
+# (rate limits) behind the AI Gateway, i.e. the architecture's
+# "per-identity rate limits" on inference.
+apiVersion: kuadrant.io/v1beta1
+kind: Kuadrant
+metadata:
+  name: kuadrant
+  namespace: kuadrant-system
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec: {}

@@ -1,0 +1,15 @@
+# Turns on the Leader Worker Set controller (installed by the leader-worker-set
+# operator). LWS runs a leader pod + worker pods as one unit; llm-d uses it when
+# one model is served across several pods.
+apiVersion: operator.openshift.io/v1
+kind: LeaderWorkerSetOperator
+metadata:
+  name: cluster
+  annotations:
+    # The resource type only exists once the operator is installed; let Argo CD
+    # skip the pre-check instead of failing the whole sync.
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  managementState: Managed
+  logLevel: Normal
+  operatorLogLevel: Normal
