@@ -69,6 +69,13 @@ clusterGroup:
       operatorGroup: true
       targetNamespace: cert-manager-operator
     kuadrant-system:   # Connectivity Link (Kuadrant) instance for the AI Gateway; no OperatorGroup
+    # MAGS zero-trust multi-agent PoC (architecture v2)
+    mags-app:          # UI + orchestrator
+    mags-agents:       # agent-chiller / agent-energy / agent-safety
+    mags-tools:        # telemetry-rag-mcp, bms-control-mcp
+    mags-data:         # PostgreSQL + pgvector (CloudNativePG)
+    ai-gateway:        # LLM gateway (AI Gateway stand-in on the test cluster)
+    mags-build:        # in-cluster image builds
     openshift-lws-operator:
       operatorGroup: true
       targetNamespace: openshift-lws-operator
@@ -565,6 +572,14 @@ clusterGroup:
         #   value: "spiffe://apps.example.com"
         # - name: rhbk.keycloak.spiffeIdentityProvider.config.config.jwksUrl
         #   value: "https://spire-spiffe-oidc-discovery-provider.apps.example.com/keys"
+    # MAGS application (orchestrator, agents, MCP servers, DB, gateway, UI)
+    mags:
+      name: mags
+      namespace: mags-app
+      argoProject: hub
+      path: charts/mags
+      annotations:
+        argocd.argoproj.io/sync-wave: "60"   # after Vault, ESO, SPIRE, CNPG
     # OpenShift AI DataScienceCluster (KServe + MLflow for MAGS)
     openshift-ai-config:
       name: openshift-ai-config

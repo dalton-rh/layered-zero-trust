@@ -1,0 +1,9 @@
+apiVersion: v2
+name: mags
+description: >-
+  MAGS zero-trust multi-agent PoC (DSTA), architecture v2: orchestrator, 3 agents,
+  telemetry-rag-mcp, bms-control-mcp, PostgreSQL + pgvector, LLM gateway, UI.
+  Every workload has its own ServiceAccount and SPIFFE identity (SPIRE).
+type: application
+version: 0.1.0
+appVersion: "milestone-1"

@@ -1,0 +1,64 @@
+# ── PostgreSQL + pgvector (CloudNativePG) in mags-data ──────────────────────
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: mags-db
+  namespace: {{ .Values.namespaces.data }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  instances: {{ .Values.database.instances }}
+  imageName: {{ .Values.database.image }}
+  storage: {size: {{ .Values.database.storage }}}
+  bootstrap:
+    initdb:
+      database: mags
+      owner: mags
+      secret: {name: mags-db-app}          # password from Vault
+      postInitApplicationSQL:              # runs as superuser at creation
+        - CREATE EXTENSION IF NOT EXISTS vector
+{{- if .Values.networkPolicies.enabled }}
+---
+# Allow the MCP servers (mags-tools) to reach the database
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-mags-tools
+  namespace: {{ .Values.namespaces.data }}
+spec:
+  podSelector: {matchLabels: {cnpg.io/cluster: mags-db}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Values.namespaces.tools }}}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Values.namespaces.data }}}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: openshift-operators}}   # CNPG operator
+      ports: [{port: 5432}, {port: 8000}]
+{{- end }}
+---
+# Create tables and load the simulated plant (idempotent; re-run by deleting the Job)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mags-db-seed
+  namespace: {{ .Values.namespaces.tools }}
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true
+spec:
+  backoffLimit: 20                         # waits for the image build + database to come up
+  template:
+    metadata:
+      labels: {app: mags-db-seed}
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: seed
+          image: {{ include "mags.image" (dict "Values" .Values "name" .Values.images.python) }}
+          command: ["python", "-m", "database.postgres.seed", "--schema", "--hours", "{{ .Values.database.seedHours }}"]
+          env:
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: mags-db-app, key: password}}
+            - name: DATABASE_URL
+              value: postgresql://mags:$(DB_PASSWORD)@mags-db-rw.{{ .Values.namespaces.data }}.svc:5432/mags
+          securityContext:
+            {{- include "mags.containerSecurity" . | nindent 12 }}

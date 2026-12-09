@@ -1,0 +1,60 @@
+# MAGS chart values (architecture v2). Cluster-specific names derive from the
+# pattern's global.localClusterDomain (apps.<cluster>), so the same chart works
+# on the RHDP test cluster and the HP Fury.
+
+global:
+  localClusterDomain: ""          # injected by the Validated Patterns framework
+  secretStore:
+    name: vault-backend
+    kind: ClusterSecretStore
+
+namespaces:
+  app: mags-app          # UI + orchestrator
+  agents: mags-agents    # agent-chiller / agent-energy / agent-safety
+  tools: mags-tools      # telemetry-rag-mcp, bms-control-mcp
+  data: mags-data        # PostgreSQL + pgvector
+  gateway: ai-gateway    # LLM gateway (AI Gateway stand-in on the test cluster)
+  build: mags-build      # BuildConfigs + ImageStreams
+
+# In-cluster builds (OpenShift BuildConfig) from the private MAGS repo
+git:
+  uri: https://github.com/dalton-rh/mags-openshift.git
+  ref: openshift-refactor
+
+images:
+  registry: image-registry.openshift-image-registry.svc:5000
+  python: mags-python
+  ui: mags-ui
+  tag: latest
+
+# Vault paths (read by External Secrets via vault-backend: hub-role reads secret/data/hub/*)
+vault:
+  github: secret/data/hub/mags/github   # username, token (read-only GitHub token for builds)
+  db: secret/data/hub/mags/db           # password (PostgreSQL app user "mags")
+  maas: secret/data/hub/mags/maas       # endpoint, model, enable_thinking, api_key (gateway only)
+
+spiffe:
+  # SPIRE trust domain + JWT-SVID issuer (ZTWIM uses the cluster's apps domain)
+  trustDomain: ""                       # default: <localClusterDomain>
+  oidcIssuer: ""                        # default: https://spire-spiffe-oidc-discovery-provider.<localClusterDomain>
+
+database:
+  image: ghcr.io/cloudnative-pg/postgresql:17-standard-trixie   # "standard" = includes pgvector; multi-arch
+  instances: 1
+  storage: 5Gi
+  seedHours: 48
+
+llm:
+  model: qwen38-27b                     # served via the gateway (RHDP MaaS on the test cluster)
+  fastModel: ""                         # optional smaller model; default = main model
+  rateLimitPerMin: 60
+
+trust:
+  events: simulated                     # Token Log entries until Milestone 2 (real Keycloak exchange)
+  simulateFault: ""                     # e.g. energy:wrong_audience for the rejection demo
+
+ui:
+  host: ""                              # default: mags-ui.<localClusterDomain>
+
+networkPolicies:
+  enabled: false                        # turn on once everything works (diagram arrows only)

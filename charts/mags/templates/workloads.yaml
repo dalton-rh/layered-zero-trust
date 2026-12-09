@@ -1,0 +1,147 @@
+{{- /*
+One ServiceAccount + Deployment + Service per workload. The ServiceAccount IS the
+workload's identity: SPIRE issues spiffe://<td>/ns/<namespace>/sa/<name>.
+*/ -}}
+{{- define "mags.workload" -}}
+{{- $r := .root -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .name }}
+  namespace: {{ .ns }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .name }}
+  namespace: {{ .ns }}
+  labels: {app: {{ .name }}, app.kubernetes.io/part-of: mags}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: {{ .name }}}}
+  template:
+    metadata:
+      labels: {app: {{ .name }}, app.kubernetes.io/part-of: mags}
+    spec:
+      serviceAccountName: {{ .name }}
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: {{ .name }}
+          image: {{ include "mags.image" (dict "Values" $r.Values "name" .image) }}
+          imagePullPolicy: Always
+          {{- with .command }}
+          command: {{ toJson . }}
+          {{- end }}
+          ports: [{name: http, containerPort: 8080}]
+          env:
+            {{- if .spiffe }}
+            {{- include "mags.commonEnv" $r | nindent 12 }}
+            {{- end }}
+            {{- with .env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- if eq .probe "http" }}
+          {{- include "mags.probes" (dict) | nindent 10 }}
+          {{- else }}
+          readinessProbe: {tcpSocket: {port: 8080}, periodSeconds: 10}
+          livenessProbe: {tcpSocket: {port: 8080}, periodSeconds: 20}
+          {{- end }}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: {{ .memory | default "512Mi" }}}
+          securityContext:
+            {{- include "mags.containerSecurity" $r | nindent 12 }}
+          {{- if .spiffe }}
+          volumeMounts:
+            {{- include "mags.spiffeMount" $r | nindent 12 }}
+          {{- end }}
+      {{- if .spiffe }}
+      volumes:
+        {{- include "mags.spiffeVolume" $r | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .name }}
+  namespace: {{ .ns }}
+  labels: {app: {{ .name }}}
+spec:
+  selector: {app: {{ .name }}}
+  ports: [{name: http, port: 8080, targetPort: 8080}]
+{{- end -}}
+
+{{- $v := .Values }}
+{{- $ns := $v.namespaces }}
+{{- $orch := include "mags.spiffeId" (dict "root" . "ns" $ns.app "sa" "orchestrator") }}
+{{- $agents := list }}
+{{- range $k := list "chiller" "energy" "safety" }}
+{{- $agents = append $agents (include "mags.spiffeId" (dict "root" $ "ns" $ns.agents "sa" (printf "agent-%s" $k))) }}
+{{- end }}
+{{- $callers := join "," (append $agents $orch) }}
+
+# ── mags-tools: telemetry-rag-mcp (read-only data + RAG, step 7) ─────────────
+{{ include "mags.workload" (dict "root" . "name" "telemetry-rag-mcp" "ns" $ns.tools "image" $v.images.python
+    "spiffe" true "probe" "tcp"
+    "command" (list "python" "-m" "mcp_servers.telemetry_rag.server")
+    "env" (list
+      (dict "name" "DB_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" "mags-db-app" "key" "password")))
+      (dict "name" "DATABASE_URL" "value" (printf "postgresql://mags:$(DB_PASSWORD)@mags-db-rw.%s.svc:5432/mags" $ns.data))
+      (dict "name" "MCP_AUTH" "value" "spiffe")
+      (dict "name" "MCP_AUDIENCE" "value" "telemetry-rag-mcp")
+      (dict "name" "MCP_ALLOWED_SPIFFE_IDS" "value" $callers))) }}
+---
+# ── mags-tools: bms-control-mcp (the only way to act, step 9) ───────────────
+# Agents may reach it so that their attempts are DENIED and LOGGED by policy.
+{{ include "mags.workload" (dict "root" . "name" "bms-control-mcp" "ns" $ns.tools "image" $v.images.python
+    "spiffe" true "probe" "tcp"
+    "command" (list "python" "-m" "mcp_servers.bms_control.server")
+    "env" (list
+      (dict "name" "DB_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" "mags-db-app" "key" "password")))
+      (dict "name" "DATABASE_URL" "value" (printf "postgresql://mags:$(DB_PASSWORD)@mags-db-rw.%s.svc:5432/mags" $ns.data))
+      (dict "name" "ORCHESTRATOR_SPIFFE_ID" "value" $orch)
+      (dict "name" "MCP_AUTH" "value" "spiffe")
+      (dict "name" "MCP_AUDIENCE" "value" "bms-control-mcp")
+      (dict "name" "MCP_ALLOWED_SPIFFE_IDS" "value" $callers))) }}
+{{- range $k := list "chiller" "energy" "safety" }}
+---
+# ── mags-agents: agent-{{ $k }} (own identity; only the orchestrator may task it) ─
+{{ include "mags.workload" (dict "root" $ "name" (printf "agent-%s" $k) "ns" $ns.agents "image" $v.images.python
+    "spiffe" true "probe" "http" "memory" "768Mi"
+    "command" (list "python" "-m" "agents.service")
+    "env" (concat (list
+      (dict "name" "AGENT_KEY" "value" $k)
+      (dict "name" "AGENT_AUTH" "value" "spiffe")
+      (dict "name" "ORCHESTRATOR_SPIFFE_ID" "value" $orch))
+      (fromYamlArray (include "mags.llmEnv" $)))) }}
+{{- end }}
+---
+# ── mags-app: orchestrator (debate + consensus + approval gate; only BMS caller) ─
+{{ include "mags.workload" (dict "root" . "name" "orchestrator" "ns" $ns.app "image" $v.images.python
+    "spiffe" true "probe" "http" "memory" "1Gi"
+    "command" (list "uvicorn" "backend.api:app" "--host" "0.0.0.0" "--port" "8080")
+    "env" (concat (list
+      (dict "name" "MAGS_AGENTS" "value" "remote")
+      (dict "name" "TRUST_EVENTS" "value" $v.trust.events)
+      (dict "name" "TRUST_SIMULATE_FAULT" "value" $v.trust.simulateFault)
+      (dict "name" "AGENT_URL_CHILLER" "value" (printf "http://agent-chiller.%s.svc:8080" $ns.agents))
+      (dict "name" "AGENT_URL_ENERGY" "value" (printf "http://agent-energy.%s.svc:8080" $ns.agents))
+      (dict "name" "AGENT_URL_SAFETY" "value" (printf "http://agent-safety.%s.svc:8080" $ns.agents)))
+      (fromYamlArray (include "mags.llmEnv" .)))) }}
+---
+# ── mags-app: UI (browser app; talks only to the orchestrator via /api) ──────
+{{ include "mags.workload" (dict "root" . "name" "mags-ui" "ns" $ns.app "image" $v.images.ui
+    "spiffe" false "probe" "tcp" "memory" "128Mi"
+    "env" (list (dict "name" "BACKEND_URL" "value" (printf "http://orchestrator.%s.svc:8080" $ns.app)))) }}
+---
+# ── ai-gateway: LLM gateway (holds the upstream key; SVID auth; per-identity limits) ─
+{{ include "mags.workload" (dict "root" . "name" "llm-gateway" "ns" $ns.gateway "image" $v.images.python
+    "spiffe" true "probe" "tcp"
+    "command" (list "python" "-m" "runtime.llm_proxy")
+    "env" (list
+      (dict "name" "UPSTREAM_BASE_URL" "valueFrom" (dict "secretKeyRef" (dict "name" "maas-upstream" "key" "endpoint")))
+      (dict "name" "UPSTREAM_API_KEY" "valueFrom" (dict "secretKeyRef" (dict "name" "maas-upstream" "key" "api_key")))
+      (dict "name" "UPSTREAM_ENABLE_THINKING" "valueFrom" (dict "secretKeyRef" (dict "name" "maas-upstream" "key" "enable_thinking")))
+      (dict "name" "GATEWAY_AUTH" "value" "spiffe")
+      (dict "name" "GATEWAY_ALLOWED_SPIFFE_IDS" "value" $callers)
+      (dict "name" "RATE_LIMIT_PER_MIN" "value" (toString $v.llm.rateLimitPerMin)))) }}

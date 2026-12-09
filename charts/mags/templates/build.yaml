@@ -1,0 +1,85 @@
+{{- $ns := .Values.namespaces.build }}
+# ── In-cluster image builds (OpenShift BuildConfig, native arm64) ───────────
+# Read-only GitHub token from Vault (secret/hub/mags/github: username, token)
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: github-read
+  namespace: {{ $ns }}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: {{ .Values.global.secretStore.name }}, kind: {{ .Values.global.secretStore.kind }}}
+  target:
+    name: github-read
+    template:
+      type: kubernetes.io/basic-auth
+      data:
+        username: "{{ "{{ .username }}" }}"
+        password: "{{ "{{ .token }}" }}"
+  data:
+    - {secretKey: username, remoteRef: {key: {{ .Values.vault.github }}, property: username}}
+    - {secretKey: token, remoteRef: {key: {{ .Values.vault.github }}, property: token}}
+{{- range $img := list .Values.images.python .Values.images.ui }}
+---
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: {{ $img }}
+  namespace: {{ $ns }}
+spec:
+  lookupPolicy: {local: false}
+{{- end }}
+---
+# All MAGS Python services: orchestrator, agents, MCP servers, LLM gateway, seed job
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: {{ .Values.images.python }}
+  namespace: {{ $ns }}
+spec:
+  source:
+    type: Git
+    git: {uri: {{ .Values.git.uri }}, ref: {{ .Values.git.ref }}}
+    sourceSecret: {name: github-read}
+  strategy:
+    type: Docker
+    dockerStrategy: {dockerfilePath: Containerfile}
+  output:
+    to: {kind: ImageStreamTag, name: "{{ .Values.images.python }}:{{ .Values.images.tag }}"}
+  triggers:
+    - type: ConfigChange
+  resources:
+    limits: {memory: 4Gi}
+---
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: {{ .Values.images.ui }}
+  namespace: {{ $ns }}
+spec:
+  source:
+    type: Git
+    git: {uri: {{ .Values.git.uri }}, ref: {{ .Values.git.ref }}}
+    contextDir: mags-ui-vite
+    sourceSecret: {name: github-read}
+  strategy:
+    type: Docker
+    dockerStrategy: {dockerfilePath: Dockerfile.frontend}
+  output:
+    to: {kind: ImageStreamTag, name: "{{ .Values.images.ui }}:{{ .Values.images.tag }}"}
+  triggers:
+    - type: ConfigChange
+  resources:
+    limits: {memory: 4Gi}
+---
+# Let the MAGS namespaces pull images built here
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mags-image-pullers
+  namespace: {{ $ns }}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: system:image-puller}
+subjects:
+{{- range $n := list .Values.namespaces.app .Values.namespaces.agents .Values.namespaces.tools .Values.namespaces.data .Values.namespaces.gateway }}
+  - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: "system:serviceaccounts:{{ $n }}"}
+{{- end }}

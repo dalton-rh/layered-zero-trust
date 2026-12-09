@@ -1,0 +1,28 @@
+# ── SPIFFE registrations: one ClusterSPIFFEID per workload ServiceAccount ──
+# (architecture: "SPIRE server signs SVIDs, one registration per agent ServiceAccount")
+# Only pods with label app=<workload> in the given namespace get the ID
+#   spiffe://<trust-domain>/ns/<namespace>/sa/<serviceaccount>
+{{- $w := list
+  (dict "name" "orchestrator"      "ns" .Values.namespaces.app)
+  (dict "name" "agent-chiller"     "ns" .Values.namespaces.agents)
+  (dict "name" "agent-energy"      "ns" .Values.namespaces.agents)
+  (dict "name" "agent-safety"      "ns" .Values.namespaces.agents)
+  (dict "name" "telemetry-rag-mcp" "ns" .Values.namespaces.tools)
+  (dict "name" "bms-control-mcp"   "ns" .Values.namespaces.tools)
+  (dict "name" "llm-gateway"       "ns" .Values.namespaces.gateway)
+}}
+{{- range $w }}
+---
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterSPIFFEID
+metadata:
+  name: mags-{{ .name }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  spiffeIDTemplate: "spiffe://{{ "{{ .TrustDomain }}" }}/ns/{{ "{{ .PodMeta.Namespace }}" }}/sa/{{ "{{ .PodSpec.ServiceAccountName }}" }}"
+  namespaceSelector:
+    matchLabels: {kubernetes.io/metadata.name: {{ .ns }}}
+  podSelector:
+    matchLabels: {app: {{ .name }}}
+{{- end }}

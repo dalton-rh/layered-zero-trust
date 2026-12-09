@@ -1,0 +1,13 @@
+# MAGS UI: https://mags-ui.<cluster apps domain> (registered as a redirect URI on Keycloak client mags-ui)
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: mags-ui
+  namespace: {{ .Values.namespaces.app }}
+  annotations:
+    haproxy.router.openshift.io/timeout: 600s      # debates stream for a while (SSE)
+spec:
+  host: {{ .Values.ui.host | default (printf "mags-ui.%s" (include "mags.domain" .)) }}
+  to: {kind: Service, name: mags-ui}
+  port: {targetPort: http}
+  tls: {termination: edge, insecureEdgeTerminationPolicy: Redirect}
