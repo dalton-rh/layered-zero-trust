@@ -89,6 +89,7 @@ spec:
       (dict "name" "DATABASE_URL" "value" (printf "postgresql://mags:$(DB_PASSWORD)@mags-db-rw.%s.svc:5432/mags" $ns.data))
       (dict "name" "MCP_AUTH" "value" "spiffe")
       (dict "name" "MCP_AUDIENCE" "value" "telemetry-rag-mcp")
+      (dict "name" "ORCHESTRATOR_SPIFFE_ID" "value" $orch)
       (dict "name" "MCP_ALLOWED_SPIFFE_IDS" "value" $callers))) }}
 ---
 # ── mags-tools: bms-control-mcp (the only way to act, step 9) ───────────────
@@ -96,13 +97,15 @@ spec:
 {{ include "mags.workload" (dict "root" . "name" "bms-control-mcp" "ns" $ns.tools "image" $v.images.python
     "spiffe" true "probe" "tcp"
     "command" (list "python" "-m" "mcp_servers.bms_control.server")
-    "env" (list
+    "env" (concat (list
       (dict "name" "DB_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" "mags-db-app" "key" "password")))
       (dict "name" "DATABASE_URL" "value" (printf "postgresql://mags:$(DB_PASSWORD)@mags-db-rw.%s.svc:5432/mags" $ns.data))
       (dict "name" "ORCHESTRATOR_SPIFFE_ID" "value" $orch)
       (dict "name" "MCP_AUTH" "value" "spiffe")
       (dict "name" "MCP_AUDIENCE" "value" "bms-control-mcp")
-      (dict "name" "MCP_ALLOWED_SPIFFE_IDS" "value" $callers))) }}
+      (dict "name" "BMS_REQUIRED_ROLE" "value" $v.keycloak.operatorRole)
+      (dict "name" "MCP_ALLOWED_SPIFFE_IDS" "value" $callers))
+      (fromYamlArray (include "mags.keycloakEnv" .)))) }}
 {{- range $k := list "chiller" "energy" "safety" }}
 ---
 # ── mags-agents: agent-{{ $k }} (own identity; only the orchestrator may task it) ─
@@ -113,7 +116,8 @@ spec:
       (dict "name" "AGENT_KEY" "value" $k)
       (dict "name" "AGENT_AUTH" "value" "spiffe")
       (dict "name" "ORCHESTRATOR_SPIFFE_ID" "value" $orch))
-      (fromYamlArray (include "mags.llmEnv" $)))) }}
+      (fromYamlArray (include "mags.llmEnv" $))
+      (fromYamlArray (include "mags.keycloakEnv" $)))) }}
 {{- end }}
 ---
 # ── mags-app: orchestrator (debate + consensus + approval gate; only BMS caller) ─
@@ -124,10 +128,15 @@ spec:
       (dict "name" "MAGS_AGENTS" "value" "remote")
       (dict "name" "TRUST_EVENTS" "value" $v.trust.events)
       (dict "name" "TRUST_SIMULATE_FAULT" "value" $v.trust.simulateFault)
+      (dict "name" "TRUST_HALT_ON_BREACH" "value" (toString $v.trust.haltOnBreach))
+      (dict "name" "KEYCLOAK_UI_CLIENT_ID" "value" $v.keycloak.uiClientId)
+      (dict "name" "MAGS_OPERATOR_ROLE" "value" $v.keycloak.operatorRole)
+      (dict "name" "MAGS_VIEWER_ROLE" "value" $v.keycloak.viewerRole)
       (dict "name" "AGENT_URL_CHILLER" "value" (printf "http://agent-chiller.%s.svc:8080" $ns.agents))
-      (dict "name" "AGENT_URL_ENERGY" "value" (printf "http://agent-energy.%s.svc:8080" $ns.agents))
+      (dict "name" "AGENT_URL_ENERGY" "value" (printf "http://%s.%s.svc:8080" (ternary "agent-energy-impostor" "agent-energy" $v.demo.impostorAgent) $ns.agents))
       (dict "name" "AGENT_URL_SAFETY" "value" (printf "http://agent-safety.%s.svc:8080" $ns.agents)))
-      (fromYamlArray (include "mags.llmEnv" .)))) }}
+      (fromYamlArray (include "mags.llmEnv" .))
+      (fromYamlArray (include "mags.keycloakEnv" .)))) }}
 ---
 # ── mags-app: UI (browser app; talks only to the orchestrator via /api) ──────
 {{ include "mags.workload" (dict "root" . "name" "mags-ui" "ns" $ns.app "image" $v.images.ui
@@ -145,3 +154,17 @@ spec:
       (dict "name" "GATEWAY_AUTH" "value" "spiffe")
       (dict "name" "GATEWAY_ALLOWED_SPIFFE_IDS" "value" $callers)
       (dict "name" "RATE_LIMIT_PER_MIN" "value" (toString $v.llm.rateLimitPerMin)))) }}
+{{- if $v.demo.impostorAgent }}
+---
+# ── DEMO ONLY: impostor "agent-energy" (no SPIFFE identity; cannot sign replies) ─
+{{ include "mags.workload" (dict "root" . "name" "agent-energy-impostor" "ns" $ns.agents "image" $v.images.python
+    "spiffe" false "probe" "http" "memory" "768Mi"
+    "command" (list "python" "-m" "agents.service")
+    "env" (list
+      (dict "name" "AGENT_KEY" "value" "energy")
+      (dict "name" "AGENT_AUTH" "value" "off")
+      (dict "name" "IDENTITY_MODE" "value" "static")
+      (dict "name" "STATIC_SPIFFE_ID" "value" "spiffe://impostor/agent-energy")
+      (dict "name" "MAGS_BACKEND" "value" "mcp")
+      (dict "name" "TELEMETRY_MCP_URL" "value" (printf "http://telemetry-rag-mcp.%s.svc:8080/mcp" $ns.tools)))) }}
+{{- end }}

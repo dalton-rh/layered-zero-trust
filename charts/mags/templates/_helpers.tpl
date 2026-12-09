@@ -96,3 +96,19 @@ livenessProbe:
   httpGet: {path: /healthz, port: 8080}
   periodSeconds: 20
 {{- end -}}
+
+{{/* Keycloak issuer + who the orchestrator is in Keycloak (its SPIFFE ID, federated client) */}}
+{{- define "mags.keycloakIssuer" -}}
+https://keycloak.{{ include "mags.domain" . }}/realms/{{ .Values.keycloak.realm }}
+{{- end -}}
+
+{{- define "mags.keycloakEnv" -}}
+{{- if .Values.keycloak.enabled }}
+- name: KEYCLOAK_ISSUER
+  value: {{ include "mags.keycloakIssuer" . | quote }}
+- name: ORCHESTRATOR_CLIENT_ID
+  value: {{ include "mags.spiffeId" (dict "root" . "ns" .Values.namespaces.app "sa" "orchestrator") | quote }}
+{{- else }}
+[]
+{{- end }}
+{{- end -}}

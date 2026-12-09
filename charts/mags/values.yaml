@@ -49,9 +49,24 @@ llm:
   fastModel: ""                         # optional smaller model; default = main model
   rateLimitPerMin: 60
 
+# Keycloak (RHBK) realm for user login + RFC 8693 token exchange (architecture steps 2, 4, 5, 9).
+# Turn on AFTER Keycloak step 3 (orchestrator client + audience clients) is configured.
+keycloak:
+  enabled: false
+  realm: ztvp
+  uiClientId: mags-ui                   # public client, PKCE (the browser login)
+  operatorRole: mags-operator           # may ask AND approve
+  viewerRole: mags-viewer               # may ask only
+
 trust:
-  events: simulated                     # Token Log entries until Milestone 2 (real Keycloak exchange)
-  simulateFault: ""                     # e.g. energy:wrong_audience for the rejection demo
+  events: simulated                     # fallback rows for steps not live yet (real rows are always on)
+  simulateFault: ""                     # demo on REAL tokens: energy:wrong_audience | energy:not_registered
+  haltOnBreach: true                    # any trust breach stops the WHOLE debate
+
+demo:
+  # Impostor: the orchestrator's "agent-energy" address points at a pod that runs the
+  # agent code WITHOUT a SPIFFE identity. It cannot sign its replies -> the debate halts.
+  impostorAgent: false
 
 ui:
   host: ""                              # default: mags-ui.<localClusterDomain>
