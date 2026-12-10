@@ -52,7 +52,7 @@ llm:
 # Keycloak (RHBK) realm for user login + RFC 8693 token exchange (architecture steps 2, 4, 5, 9).
 # Turn on AFTER Keycloak step 3 (orchestrator client + audience clients) is configured.
 keycloak:
-  enabled: false
+  enabled: true
   realm: ztvp
   uiClientId: mags-ui                   # public client, PKCE (the browser login)
   operatorRole: mags-operator           # may ask AND approve
