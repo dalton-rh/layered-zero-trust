@@ -50,6 +50,9 @@ spec:
     - type: ConfigChange
   resources:
     limits: {memory: 4Gi}
+  {{- with .Values.placement.buildNodeSelector }}
+  nodeSelector: {{- toYaml . | nindent 4 }}
+  {{- end }}
 ---
 apiVersion: build.openshift.io/v1
 kind: BuildConfig
@@ -71,6 +74,9 @@ spec:
     - type: ConfigChange
   resources:
     limits: {memory: 4Gi}
+  {{- with .Values.placement.buildNodeSelector }}
+  nodeSelector: {{- toYaml . | nindent 4 }}
+  {{- end }}
 ---
 # Let the MAGS namespaces pull images built here
 apiVersion: rbac.authorization.k8s.io/v1

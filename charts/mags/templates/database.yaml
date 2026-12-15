@@ -51,6 +51,7 @@ spec:
       labels: {app: mags-db-seed}
     spec:
       restartPolicy: OnFailure
+      {{- include "mags.placement" . | nindent 6 }}
       containers:
         - name: seed
           image: {{ include "mags.image" (dict "Values" .Values "name" .Values.images.python) }}

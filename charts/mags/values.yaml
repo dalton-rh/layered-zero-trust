@@ -68,6 +68,13 @@ demo:
   # agent code WITHOUT a SPIFFE identity. It cannot sign its replies -> the debate halts.
   impostorAgent: false
 
+# Where MAGS runs. On small clusters the control-plane node also runs workloads;
+# MAGS (and its ~1 GB image builds) must not starve the API server there.
+placement:
+  avoidControlPlane: true
+  buildNodeSelector:                    # BuildConfig nodeSelector (equality only); {} = anywhere
+    node.kubernetes.io/instance-type: m6g.4xlarge   # RHDP test cluster: the big worker
+
 ui:
   host: ""                              # default: mags-ui.<localClusterDomain>
 

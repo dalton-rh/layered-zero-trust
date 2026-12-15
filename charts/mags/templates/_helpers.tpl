@@ -112,3 +112,16 @@ https://keycloak.{{ include "mags.domain" . }}/realms/{{ .Values.keycloak.realm 
 []
 {{- end }}
 {{- end -}}
+
+{{/* Keep MAGS off control-plane nodes: the API server and etcd need that node's CPU and disk */}}
+{{- define "mags.placement" -}}
+{{- if .Values.placement.avoidControlPlane }}
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
+            - {key: node-role.kubernetes.io/master, operator: DoesNotExist}
+{{- end }}
+{{- end -}}

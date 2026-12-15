@@ -25,6 +25,7 @@ spec:
     spec:
       serviceAccountName: {{ .name }}
       securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      {{- include "mags.placement" $r | nindent 6 }}
       containers:
         - name: {{ .name }}
           image: {{ include "mags.image" (dict "Values" $r.Values "name" .image) }}
