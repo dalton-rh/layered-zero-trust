@@ -122,6 +122,5 @@ affinity:
       nodeSelectorTerms:
         - matchExpressions:
             - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
-            - {key: node-role.kubernetes.io/master, operator: DoesNotExist}
 {{- end }}
 {{- end -}}
