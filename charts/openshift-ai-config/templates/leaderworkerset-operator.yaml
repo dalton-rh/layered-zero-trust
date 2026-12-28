@@ -10,6 +10,6 @@ metadata:
     # skip the pre-check instead of failing the whole sync.
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
 spec:
-  managementState: Managed
+  managementState: Removed
   logLevel: Normal
   operatorLogLevel: Normal
