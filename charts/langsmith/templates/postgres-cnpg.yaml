@@ -24,32 +24,9 @@ spec:
     storageClass: {{ .Values.cnpg.storageClass }}
   resources:
     {{- toYaml .Values.cnpg.resources | nindent 4 }}
-  {{- with .Values.cnpg.podSecurityContext }}
-  # Run as the image's own postgres UID (26), not an OpenShift random UID (log F21).
-  podSecurityContext:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
   bootstrap:
     initdb:
       database: {{ .Values.cnpg.database }}
       owner: {{ .Values.cnpg.owner }}
       secret:
         name: {{ .Values.cnpg.name }}-app     # username + password, from Vault via ExternalSecret
----
-# Let the Postgres pods run as UID 26 (see podSecurityContext above). CNPG names the
-# cluster's service account after the cluster. "nonroot-v2" = restricted-v2 except that
-# any NON-ROOT UID is allowed (still no root, no privilege escalation, no host access).
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: {{ .Values.cnpg.name }}-scc-nonroot-v2
-  annotations:
-    argocd.argoproj.io/sync-wave: "-4"        # before the CNPG Cluster (-3) creates its pods
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: system:openshift:scc:nonroot-v2
-subjects:
-  - kind: ServiceAccount
-    name: {{ .Values.cnpg.name }}
-    namespace: {{ .Release.Namespace }}

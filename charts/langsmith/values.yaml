@@ -39,16 +39,9 @@ cnpg:
   resources:
     requests: {cpu: 100m, memory: 512Mi}
     limits: {memory: 1Gi}
-  # The Red Hat hardened image only knows its own users (postgres_fedora=26, postgres=999)
-  # and has no helper for OpenShift's random UIDs, so initdb failed with
-  # "could not look up effective user ID 1001120000" (log F21). Run as UID/GID 26, which
-  # exists in the image; the service account is allowed the "nonroot-v2" SCC for that.
-  podSecurityContext:
-    runAsUser: 26
-    runAsGroup: 26
-    fsGroup: 26
-    runAsNonRoot: true
-    seccompProfile: {type: RuntimeDefault}
+  # UID: the Red Hat hardened image only knows UID 26 (postgres_fedora). CNPG on OpenShift
+  # ignores any podSecurityContext and lets the SCC pick the UID (log F23), so UID 26 comes
+  # from the namespace's UID range (openshift.io/sa.scc.uid-range: 26/1 in values-hub.yaml).
 
 route:
   host: ""                                     # default: langsmith.<localClusterDomain>
