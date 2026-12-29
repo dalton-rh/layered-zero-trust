@@ -1,0 +1,32 @@
+# ── Postgres for LangSmith: a CloudNativePG cluster ─────────────────────────────
+# The CNPG operator (installed by the pattern) turns this into a running Postgres:
+#   pod          langsmith-pg-1
+#   Service      langsmith-pg-rw   (read-write address LangSmith connects to)
+#   database     "langsmith", owned by user "langsmith"
+# The owner's password comes from Vault (secret/hub/langsmith/postgres) through the
+# ExternalSecret "langsmith-pg-app" (templates/externalsecrets.yaml). The same
+# password goes into the connection_url LangSmith reads (Secret langsmith-postgres).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ .Values.cnpg.name }}
+  annotations:
+    # Before LangSmith's migration Jobs (wave -1) and its config (wave -2): see log F15.
+    argocd.argoproj.io/sync-wave: "-3"
+    # The Cluster type exists only because the CNPG operator is installed;
+    # let Argo CD skip the dry-run check instead of failing the whole sync.
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  instances: {{ .Values.cnpg.instances }}
+  imageName: {{ .Values.cnpg.image }}
+  storage:
+    size: {{ .Values.cnpg.storage }}
+    storageClass: {{ .Values.cnpg.storageClass }}
+  resources:
+    {{- toYaml .Values.cnpg.resources | nindent 4 }}
+  bootstrap:
+    initdb:
+      database: {{ .Values.cnpg.database }}
+      owner: {{ .Values.cnpg.owner }}
+      secret:
+        name: {{ .Values.cnpg.name }}-app     # username + password, from Vault via ExternalSecret

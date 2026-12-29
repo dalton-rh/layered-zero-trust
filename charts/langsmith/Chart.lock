@@ -1,0 +1,6 @@
+dependencies:
+- name: langsmith
+  repository: https://langchain-ai.github.io/helm/
+  version: 0.18.39
+digest: sha256:6e87786990e09345cfa0c3dae029bfc85cd07d947f2162d6b246754de1bb49af
+generated: "2026-12-28T17:20:46.480474+08:00"

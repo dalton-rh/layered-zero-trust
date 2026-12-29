@@ -76,6 +76,14 @@ clusterGroup:
     mags-data:         # PostgreSQL + pgvector (CloudNativePG)
     ai-gateway:        # LLM gateway (AI Gateway stand-in on the test cluster)
     mags-build:        # in-cluster image builds
+    # LangSmith (self-hosted): tracing + evals for the MAGS agents (exploration)
+    langsmith:
+      annotations:
+        # Every pod in this namespace (LangSmith, ClickHouse, Valkey, RustFS, Jobs, CNPG
+        # Postgres) runs on the big worker, never the small control-plane node.
+        # RHDP-specific: on this cluster both nodes are labelled "worker", so the instance
+        # type is the only label that tells them apart. Remove on a single-node cluster (Fury).
+        openshift.io/node-selector: node.kubernetes.io/instance-type=m6g.4xlarge
     openshift-lws-operator:
       operatorGroup: true
       targetNamespace: openshift-lws-operator
@@ -580,6 +588,16 @@ clusterGroup:
       path: charts/mags
       annotations:
         argocd.argoproj.io/sync-wave: "60"   # after Vault, ESO, SPIRE, CNPG
+    # LangSmith (self-hosted): tracing + evals for MAGS. Wrapper chart around the
+    # upstream langsmith 0.18.39 chart (vendored), with Vault ExternalSecrets, a
+    # CloudNativePG Postgres and a Route. Log: ~/Documents/LangSmith-on-OpenShift-Log.md
+    langsmith:
+      name: langsmith
+      namespace: langsmith
+      argoProject: hub
+      path: charts/langsmith
+      annotations:
+        argocd.argoproj.io/sync-wave: "65"   # after Vault, ESO, CNPG operator and MAGS (60)
     # OpenShift AI DataScienceCluster (KServe + MLflow for MAGS)
     openshift-ai-config:
       name: openshift-ai-config
