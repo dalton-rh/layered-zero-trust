@@ -94,6 +94,12 @@ langsmith:
       persistence: {size: 4Gi, storageClassName: gp3-csi}
       # The chart probes with "redis-cli ping"; the Valkey image has valkey-cli (and sh/bash) but no
       # redis-cli (checked the image's files, log F17). Helm REPLACES lists, so this swaps the command.
+      # Valkey starts with its safe default "protected-mode yes" (no config file, no password)
+      # and then only accepts localhost: every LangSmith service got "write: broken pipe".
+      # The Docker Hub redis:7 entrypoint silently adds --protected-mode no; the Red Hat image
+      # runs the server directly (log F25). Same behaviour as upstream; a Vault password
+      # (--requirepass) is the planned hardening.
+      command: ["valkey-server", "--protected-mode", "no"]
       startupProbe:   {exec: {command: ["valkey-cli", "ping"]}}
       readinessProbe: {exec: {command: ["valkey-cli", "ping"]}}
       livenessProbe:  {exec: {command: ["valkey-cli", "ping"]}}
@@ -117,15 +123,18 @@ langsmith:
   backend:
     e2eTest: {enabled: false}
     deployment:
+      replicas: 1                              # chart default >1 (log F26)
       resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 2Gi}}
   platformBackend:
     deployment:
+      replicas: 1                              # chart default >1 (log F26)
       resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 2Gi}}
   queue:
     deployment:
       resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 2Gi}}
   ingestQueue:
     deployment:
+      replicas: 1                              # chart default >1 (log F26)
       resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 2Gi}}
   playground:
     deployment:
