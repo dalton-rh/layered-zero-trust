@@ -1,0 +1,23 @@
+# ── Let RustFS run with its fixed non-root UID (10001) on OpenShift ─────────────
+# The upstream chart pins runAsUser/runAsGroup/fsGroup 10001 for RustFS. OpenShift's
+# default SCC (restricted-v2) only allows UIDs from the namespace's own range, so the
+# pod would be rejected (log F5). Removing the UID via values does not work through a
+# wrapper chart (log F18).
+# Fix: allow the rustfs service account the built-in "nonroot-v2" SCC. It is
+# restricted-v2 with one difference: any NON-ROOT UID is allowed. Root, privilege
+# escalation, host access and extra capabilities all stay forbidden.
+# The StatefulSet and its bucket Job both run as service account "langsmith-rustfs".
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: langsmith-rustfs-scc-nonroot-v2
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"        # before the RustFS bucket Job (wave -1)
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:openshift:scc:nonroot-v2       # built-in ClusterRole granting "use" of that SCC
+subjects:
+  - kind: ServiceAccount
+    name: langsmith-rustfs
+    namespace: {{ .Release.Namespace }}

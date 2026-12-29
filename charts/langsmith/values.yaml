@@ -1,0 +1,147 @@
+# LangSmith (self-hosted) for the MAGS agents — OpenShift / validated-pattern settings.
+#
+# Two kinds of settings in this file:
+#   1. Our own (top-level keys below "langsmith:"):  used by this wrapper's templates
+#      (ExternalSecrets from Vault, the CloudNativePG Postgres, the Route).
+#   2. "langsmith:" block: passed down unchanged to the upstream LangChain chart.
+#
+# Sizing is a DEMO profile for the 2-node RHDP test cluster (~1 CPU requested).
+# No CPU limits are set, so pods can burst into idle CPU. Raise for production.
+
+global:
+  localClusterDomain: apps.example.com        # injected by the pattern (clusterGroup)
+
+# ── 1. Our own settings ───────────────────────────────────────────────────────
+
+# Secrets come only from Vault, through External Secrets (pattern rule: no secrets in Git).
+secretStore:
+  name: vault-backend
+  kind: ClusterSecretStore
+vault:                                         # paths seeded in Phase 3.1
+  app: secret/data/hub/langsmith/app           # licence (placeholder), api_key_salt, jwt_secret, admin password
+  postgres: secret/data/hub/langsmith/postgres # postgres_password
+  clickhouse: secret/data/hub/langsmith/clickhouse
+  rustfs: secret/data/hub/langsmith/rustfs     # access_key, secret_key
+
+# Postgres for LangSmith = a CloudNativePG cluster (the "external database" route
+# from the LangSmith docs). The CNPG operator is already part of the pattern.
+cnpg:
+  name: langsmith-pg                           # CNPG creates Service "langsmith-pg-rw" (read-write)
+  # Red Hat Hardened Image (Red Hat-built, minimal, multi-arch incl. arm64, public pull).
+  # Tag starts with the major version, so CNPG auto-detects PG 17. Pinned to 17.10 so it
+  # never changes silently. Caveats (log F16): no in-place major upgrades; verify extensions.
+  image: registry.access.redhat.com/hi/postgresql:17.10
+  instances: 1
+  storage: 8Gi
+  storageClass: gp3-csi
+  database: langsmith
+  owner: langsmith
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  # UID: the Red Hat hardened image only knows UID 26 (postgres_fedora). CNPG on OpenShift
+  # ignores any podSecurityContext and lets the SCC pick the UID (log F23), so UID 26 comes
+  # from the namespace's UID range (openshift.io/sa.scc.uid-range: 26/1 in values-hub.yaml).
+
+route:
+  host: ""                                     # default: langsmith.<localClusterDomain>
+
+# ── 2. Passed to the upstream LangChain chart ────────────────────────────────
+langsmith:
+  config:
+    # All app secrets come from the Secret our ExternalSecret creates (Vault secret/hub/langsmith/app).
+    # The chart must not create its own (it would hold placeholder/default values).
+    existingSecretName: langsmith-secrets
+    disableSecretCreation: true
+    authType: mixed                            # basic login (Keycloak OIDC later)
+    basicAuth:
+      enabled: true
+    initialOrgAdminEmail: admin@mags.local
+
+  # Optional features not needed for tracing + evals (each brings its own Postgres + Redis).
+  insights: {enabled: false}
+  polly: {enabled: false}
+  fleetToolServer: {enabled: false}
+
+  # ── Postgres: EXTERNAL (our CloudNativePG cluster), not the bundled postgres:14.7 ──
+  # The bundled StatefulSet is not deployed. LangSmith reads "connection_url" from
+  # Secret langsmith-postgres (built by our ExternalSecret), which points at langsmith-pg-rw.
+  postgres:
+    external:
+      enabled: true
+      existingSecretName: langsmith-postgres
+
+  # ── ClickHouse (traces store): bundled, but with our Vault password (not "password") ──
+  clickhouse:
+    disableSecretCreation: true                # our ExternalSecret creates Secret langsmith-clickhouse
+    statefulSet:
+      resources: {requests: {cpu: 200m, memory: 2Gi}, limits: {memory: 6Gi}}
+      persistence: {size: 20Gi, storageClassName: gp3-csi}
+
+  # ── Images: Red Hat-built where one exists (log F16/F17) ──
+  images:
+    redisImage:                                # Red Hat Hardened Image: Valkey (Redis-compatible), arm64+amd64
+      repository: registry.access.redhat.com/hi/valkey
+      tag: "9.2.2"                             # pinned; WorkingDir /data, port 6379 = drop-in for redis:7
+    # No Red Hat build exists for these (log F17) -> upstream images, pinned by the chart:
+    #   clickhouseImage: docker.io/clickhouse/clickhouse-server:26.3.66.4 (chart patches its entrypoint)
+    #   rustfsImage:     docker.io/rustfs/rustfs:1.0.0-beta.7
+
+  # ── Redis (queues): bundled, running Valkey. Note: no password (log F11) ──
+  redis:
+    statefulSet:
+      resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 1Gi}}
+      persistence: {size: 4Gi, storageClassName: gp3-csi}
+      # The chart probes with "redis-cli ping"; the Valkey image has valkey-cli (and sh/bash) but no
+      # redis-cli (checked the image's files, log F17). Helm REPLACES lists, so this swaps the command.
+      # Valkey starts with its safe default "protected-mode yes" (no config file, no password)
+      # and then only accepts localhost: every LangSmith service got "write: broken pipe".
+      # The Docker Hub redis:7 entrypoint silently adds --protected-mode no; the Red Hat image
+      # runs the server directly (log F25). Same behaviour as upstream; a Vault password
+      # (--requirepass) is the planned hardening.
+      command: ["valkey-server", "--protected-mode", "no"]
+      startupProbe:   {exec: {command: ["valkey-cli", "ping"]}}
+      readinessProbe: {exec: {command: ["valkey-cli", "ping"]}}
+      livenessProbe:  {exec: {command: ["valkey-cli", "ping"]}}
+
+  # ── RustFS (blob storage): bundled, credentials from Vault, OpenShift-friendly UID ──
+  rustfs:
+    # Must be set: otherwise the chart derives/regenerates the key at render time,
+    # and Argo CD renders on every sync (log F14).
+    existingSecretName: langsmith-rustfs
+    statefulSet:
+      resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 1Gi}}
+      persistence: {size: 10Gi, storageClassName: gp3-csi}
+      # The chart pins UID 10001 (log F5). Removing it with "null" does NOT work through this
+      # wrapper (Helm ignores null for sub-chart defaults, log F18), so instead the rustfs
+      # service account is allowed OpenShift's "nonroot-v2" SCC (templates/rustfs-scc.yaml).
+      podSecurityContext: {seccompProfile: {type: RuntimeDefault}}   # adds the missing seccomp (PSA warning)
+    bucketJob:
+      podSecurityContext: {seccompProfile: {type: RuntimeDefault}}
+
+  # ── LangSmith services: demo-size requests ──
+  backend:
+    e2eTest: {enabled: false}
+    deployment:
+      replicas: 1                              # chart default >1 (log F26)
+      resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 2Gi}}
+  platformBackend:
+    deployment:
+      replicas: 1                              # chart default >1 (log F26)
+      resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 2Gi}}
+  queue:
+    deployment:
+      resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 2Gi}}
+  ingestQueue:
+    deployment:
+      replicas: 1                              # chart default >1 (log F26)
+      resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 2Gi}}
+  playground:
+    deployment:
+      resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 2Gi}}
+  aceBackend:
+    deployment:
+      resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 2Gi}}
+  frontend:
+    deployment:
+      resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 1Gi}}

@@ -1,0 +1,24 @@
+# ── LangSmith's web address: https://langsmith.<cluster apps domain> ────────────
+# OpenShift-native replacement for the chart's optional Kubernetes Ingress.
+# Like the chart's Ingress, everything ("/") goes to the frontend; its nginx forwards
+# API calls (/api/v1/...) to the backend, platform-backend and playground services.
+#   UI:              https://langsmith.<domain>
+#   SDK endpoint:    https://langsmith.<domain>/api/v1   (LANGSMITH_ENDPOINT)
+# TLS ends at the OpenShift router ("edge"), using the cluster's default certificate;
+# plain HTTP is redirected to HTTPS.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: langsmith
+  annotations:
+    haproxy.router.openshift.io/timeout: 300s   # playground/eval calls can stream for a while
+spec:
+  host: {{ .Values.route.host | default (printf "langsmith.%s" .Values.global.localClusterDomain) }}
+  to:
+    kind: Service
+    name: langsmith-frontend
+  port:
+    targetPort: http                            # Service port 80 → frontend container
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

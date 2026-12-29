@@ -76,6 +76,22 @@ clusterGroup:
     mags-data:         # PostgreSQL + pgvector (CloudNativePG)
     ai-gateway:        # LLM gateway (AI Gateway stand-in on the test cluster)
     mags-build:        # in-cluster image builds
+    # LangSmith (self-hosted): tracing + evals for the MAGS agents (exploration)
+    langsmith:
+      annotations:
+        # Every pod in this namespace (LangSmith, ClickHouse, Valkey, RustFS, Jobs, CNPG
+        # Postgres) runs on the big worker, never the small control-plane node.
+        # RHDP-specific: on this cluster both nodes are labelled "worker", so the instance
+        # type is the only label that tells them apart. Remove on a single-node cluster (Fury).
+        openshift.io/node-selector: node.kubernetes.io/instance-type=m6g.4xlarge
+        # Red Hat hardened Postgres (hi/postgresql) only knows UID 26, and CNPG on OpenShift
+        # always lets the SCC pick the UID (= first UID of this namespace's range). Pin the
+        # range to 26 so pods run as 26 under the default restricted-v2 SCC (log F23/F24).
+        # When the range is set by hand OpenShift does NOT allocate the SELinux MCS label,
+        # so it is pinned too (the value OpenShift originally gave this namespace).
+        openshift.io/sa.scc.uid-range: "26/1"
+        openshift.io/sa.scc.supplemental-groups: "26/1"
+        openshift.io/sa.scc.mcs: "s0:c33,c32"
     openshift-lws-operator:
       operatorGroup: true
       targetNamespace: openshift-lws-operator
@@ -580,6 +596,16 @@ clusterGroup:
       path: charts/mags
       annotations:
         argocd.argoproj.io/sync-wave: "60"   # after Vault, ESO, SPIRE, CNPG
+    # LangSmith (self-hosted): tracing + evals for MAGS. Wrapper chart around the
+    # upstream langsmith 0.18.39 chart (vendored), with Vault ExternalSecrets, a
+    # CloudNativePG Postgres and a Route. Log: ~/Documents/LangSmith-on-OpenShift-Log.md
+    langsmith:
+      name: langsmith
+      namespace: langsmith
+      argoProject: hub
+      path: charts/langsmith
+      annotations:
+        argocd.argoproj.io/sync-wave: "65"   # after Vault, ESO, CNPG operator and MAGS (60)
     # OpenShift AI DataScienceCluster (KServe + MLflow for MAGS)
     openshift-ai-config:
       name: openshift-ai-config

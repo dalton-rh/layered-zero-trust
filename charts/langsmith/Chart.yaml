@@ -1,0 +1,15 @@
+apiVersion: v2
+name: langsmith
+description: >-
+  Self-hosted LangSmith (tracing + evals for the MAGS agents) on OpenShift.
+  Wraps the upstream LangChain chart and adds the OpenShift/pattern pieces:
+  Vault-backed ExternalSecrets, a CloudNativePG Postgres, and a Route.
+type: application
+version: 0.1.0
+appVersion: "0.18.2026122300"
+dependencies:
+  # Upstream chart, vendored into charts/ (helm dependency update) so Argo CD
+  # never needs LangChain's Helm repo at sync time and the version is pinned in Git.
+  - name: langsmith
+    version: 0.18.39
+    repository: https://langchain-ai.github.io/helm/
